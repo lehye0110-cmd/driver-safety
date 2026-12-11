@@ -17,3 +17,8 @@ convnext_lstm/cache/
 *.avi
 *.mov
 *.jpg
+
+# LSTM 데이터로 만든 YOLO 학습 이미지, YOLO 학습 결과
+yolo_data/
+yolo_behavior/runs/
+runs/

@@ -1,3 +1,9 @@
+[2026-12-11 변경] best.pt = LSTM(ConvNeXt)과 같은 데이터·운전자 분할로 재학습한 모델 (팀원 best.pt에서 이어 10 epoch)
+  - 학습 데이터: convnext_lstm/make_yolo_data.py (클래스별 3000장면, 라벨 이미지 시각 프레임, 운전자 몸 박스)
+  - 학습: train_lstm_data.py / 평가: eval_test.py (LSTM 과 같은 시험 운전자 26명, 이미지 3,675장)
+  - 시험 Macro F1: 팀원 원본 0.357 → 재학습 0.501 (정상운전 .416 / 통화 .396 / 휴대폰조작 .486 / 주의분산 .553 / 졸음운전 .656), 정상 오경보 70.9% → 59.9%
+  - 팀원 원본 모델은 best_teammate.pt 로 보관
+
 운전자 행동 탐지 YOLO (YOLO26n, 라벨 정제 모델 n_clean)
 
 [클래스]  0 normal(정상운전)  1 call(통화)  2 phone_use(휴대폰조작)  3 reaching(주의분산, 원래 물건찾기)  4 drowsy(졸음운전)

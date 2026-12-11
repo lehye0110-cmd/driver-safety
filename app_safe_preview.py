@@ -226,7 +226,7 @@ if not ckpts:
     st.stop()
 
 MY_MODEL = "ConvNeXt + LSTM (내 모델)"
-YOLO_MODEL = "YOLO 행동 모델 (팀원)"
+YOLO_MODEL = "YOLO 행동 모델 (LSTM 데이터로 재학습)"
 
 with st.sidebar:
     st.header("분석 설정")
@@ -234,8 +234,9 @@ with st.sidebar:
                           help="같은 영상을 두 모델로 각각 분석하면 아래에 비교표가 나옵니다.")
     is_yolo = model_kind == YOLO_MODEL
     if is_yolo:
-        st.caption("팀원 YOLO26n 행동 모델 (yolo_behavior/best.pt). 팀원 크롭으로 운전자를 잘라 "
-                   "초당 8프레임을 각각 판단합니다. 최소 지속시간·점수 규칙은 내 모델과 같게 적용합니다.")
+        st.caption("YOLO26n 행동 모델 (yolo_behavior/best.pt) — 팀원 모델을 LSTM과 같은 데이터·분할로 재학습. "
+                   "화면 전체로 학습해 화면 전체를 넣고, 초당 8프레임을 각각 판단합니다. "
+                   "최소 지속시간·점수 규칙은 내 모델과 같게 적용합니다.")
     else:
         st.caption("ConvNeXtV2 + LSTM 최종 모델 (convnext_lstm/checkpoints/seq_small_lstm_convnext_crop.pth)")
     ckpt = ckpts[0]
@@ -246,10 +247,15 @@ with st.sidebar:
     driver_side = "right"
     manual_crop = None
     if is_yolo:
-        # 팀원 모델: 팀원 크롭(DriverCropper, person_detector.pt)
-        crop_mode = "팀원 크롭"
-        side_opt = st.selectbox("운전석 위치 (팀원 크롭)", ["오른쪽 (AI-Hub 구도)", "왼쪽", "모름 (가장 크게 보이는 사람)"])
-        driver_side = {"오른쪽": "right", "왼쪽": "left", "모름": "largest"}[side_opt.split(" ")[0]]
+        # 재학습 YOLO 는 화면 전체 이미지로 학습 -> 기본은 전체 화면. 팀원 크롭은 선택
+        crop_mode = "전체 화면"
+        driver_side = None
+        if st.checkbox("팀원 크롭(DriverCropper) 사용", value=False,
+                       help="재학습 모델은 화면 전체로 학습해서 끄는 것을 권장합니다. "
+                            "동승자가 크게 보이는 영상 등에서 시험용으로 켜보세요."):
+            crop_mode = "팀원 크롭"
+            side_opt = st.selectbox("운전석 위치 (팀원 크롭)", ["오른쪽 (AI-Hub 구도)", "왼쪽", "모름 (가장 크게 보이는 사람)"])
+            driver_side = {"오른쪽": "right", "왼쪽": "left", "모름": "largest"}[side_opt.split(" ")[0]]
     else:
         # 내 모델: 내 크롭
         crop_mode = st.selectbox("운전자 영역 (내 크롭)", ["자동(학습 설정)", "전체 화면", "수동 영역"])
@@ -260,7 +266,7 @@ with st.sidebar:
         w = st.slider("너비 (%)", 5, 100, int(d[2] * 100))
         h = st.slider("높이 (%)", 5, 100, int(d[3] * 100))
         manual_crop = (x / 100, y / 100, w / 100, h / 100)
-    st.caption("내 모델은 내 크롭(학습 설정 위치), 팀원 모델은 팀원 크롭(사람 탐지)을 사용합니다.")
+    st.caption("내 모델은 내 크롭(학습 설정 위치), YOLO는 화면 전체(선택 시 팀원 크롭)를 사용합니다.")
     with st.expander("후처리 기준"):
         use_saved = st.checkbox("검증으로 정한 임계값 사용 (권장)", value=True,
                                 help="모델 파일에 저장된 클래스별 임계값(없으면 공통 임계값)을 사용합니다. "
@@ -321,7 +327,7 @@ if ok:
             tuple(meta0.get("crop_default")) if meta0.get("crop") and meta0.get("crop_default") else None)
     with st.expander("분석할 화면 확인", expanded=True):
         st.caption(f"적용 회전: {rot}° · 사람이 거꾸로/옆으로 보이면 사이드바 '영상 회전'에서 바로잡으세요.")
-        if is_yolo:
+        if is_yolo and driver_side:
             try:
                 cropper = inf.get_driver_cropper(driver_side)
                 cropper.reset()
