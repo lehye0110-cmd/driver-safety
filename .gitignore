@@ -1,0 +1,19 @@
+# 환경·IDE
+.venv/
+.idea/
+__pycache__/
+*.pyc
+
+# 정리한 예전 실험 파일, Claude 작업 파일
+archive/
+Claude outputs/
+
+# AI-Hub 데이터에서 만든 파일 (재배포 금지 + 용량 큼)
+convnext_lstm/cache/
+*.csv
+
+# 테스트 영상, 출력물
+*.mp4
+*.avi
+*.mov
+*.jpg

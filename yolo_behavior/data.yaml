@@ -1,0 +1,11 @@
+# 학습 데이터 경로는 각자 환경에 맞게 지정 (AI-Hub 데이터는 재배포 금지)
+path: .
+train: images/train
+val: images/val
+test: images/test
+names:
+  0: normal
+  1: call
+  2: phone_use
+  3: reaching
+  4: drowsy

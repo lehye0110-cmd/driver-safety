@@ -1,0 +1,12 @@
+# GPU를 쓰면 torch는 CUDA 버전으로 먼저 설치 (https://pytorch.org)
+torch
+torchvision
+timm
+opencv-python
+numpy
+pandas
+scikit-learn
+streamlit
+altair
+ultralytics
+matplotlib
