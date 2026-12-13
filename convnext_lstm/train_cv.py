@@ -110,11 +110,53 @@ class BigLSTM(nn.Module):
         return self.fc(self.drop(out[:, -1]))
 
 
+class TemporalConv(nn.Module):
+    """시간축 1D 합성곱 2층 (TCN) + 시간 평균: 짧은 동작 패턴을 지역적으로 잡음"""
+
+    def __init__(self, dim, hidden=128, dropout=0.5, k=3):
+        super().__init__()
+        self.norm = nn.LayerNorm(dim)
+        self.in_drop = nn.Dropout(dropout)
+        self.net = nn.Sequential(
+            nn.Conv1d(dim, hidden, k, padding=k // 2), nn.GELU(), nn.Dropout(dropout),
+            nn.Conv1d(hidden, hidden, k, padding=2, dilation=2), nn.GELU(),
+        )
+        self.drop = nn.Dropout(dropout)
+        self.fc = nn.Linear(hidden, NUM_CLASSES)
+
+    def forward(self, x):                      # (B, T, D)
+        z = self.in_drop(self.norm(x)).transpose(1, 2)
+        z = self.net(z).mean(2)
+        return self.fc(self.drop(z))
+
+
+class SmallTransformer(nn.Module):
+    """작은 시간 Transformer (2층, 4헤드) + 학습되는 위치 임베딩 + 시간 평균"""
+
+    def __init__(self, dim, hidden=128, dropout=0.3, layers=2, heads=4, max_len=64):
+        super().__init__()
+        self.norm = nn.LayerNorm(dim)
+        self.proj = nn.Linear(dim, hidden)
+        self.pos = nn.Parameter(torch.zeros(1, max_len, hidden))
+        enc = nn.TransformerEncoderLayer(hidden, heads, hidden * 2, dropout,
+                                         batch_first=True, norm_first=True)
+        self.enc = nn.TransformerEncoder(enc, layers, enable_nested_tensor=False)
+        self.drop = nn.Dropout(dropout)
+        self.fc = nn.Linear(hidden, NUM_CLASSES)
+
+    def forward(self, x):
+        z = self.proj(self.norm(x)) + self.pos[:, :x.shape[1]]
+        z = self.enc(z).mean(1)
+        return self.fc(self.drop(z))
+
+
 TORCH_MODELS = {
     "mean_mlp": MeanMLP,
     "small_lstm": SmallLSTM,
     "motion_lstm": MotionLSTM,
     "big_lstm(기존)": BigLSTM,
+    "tcn": TemporalConv,
+    "transformer": SmallTransformer,
 }
 
 

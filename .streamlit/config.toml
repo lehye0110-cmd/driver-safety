@@ -1,0 +1,3 @@
+[server]
+# DMD 원본 영상(300MB 이상)도 올릴 수 있게 업로드 한도를 2GB로 (기본 200MB)
+maxUploadSize = 2048

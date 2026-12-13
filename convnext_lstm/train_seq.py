@@ -158,6 +158,12 @@ def main():
                    help="make_features.py --aug 로 만든 이미지 증강 특징 사용")
     p.add_argument("--seed", type=int, default=42,
                    help="데이터 분할 시드 (바꾸면 학습/검증/시험 운전자가 바뀜)")
+    p.add_argument("--center", default="none", choices=["none", "video"],
+                   help="video = 영상(운전자)마다 그 영상 전체 프레임의 평균 특징을 빼서 '누구인지' 성분 제거")
+    p.add_argument("--max_train_drivers", type=int, default=None,
+                   help="학습 운전자(원본영상)를 이 수만 무작위로 사용 (검증·시험은 그대로) -> 운전자 수 학습 곡선")
+    p.add_argument("--max_train_scenes", type=int, default=None,
+                   help="학습 장면 수를 이 수로 무작위 축소 (운전자 수는 그대로) -> 장면 수 효과와 구분")
     p.add_argument("--train_seed", type=int, default=None,
                    help="학습 순서·초기값 시드 (분할은 그대로). 기본은 --seed 와 같음")
     args = p.parse_args()
@@ -171,6 +177,19 @@ def main():
     feats, augs, y, g, split = load_split(args.manifest, args.seed,
                                          args.use_aug and not args.manifest2,
                                          args.manifest2, args.only)
+    if args.center == "video":
+        # 같은 영상(video_id = 같은 운전자 촬영)의 모든 장면·프레임 평균을 뺌. 학습·검증·시험 모두 각자 자기 영상 평균
+        sums = {}
+        for x, v in zip(feats, g):
+            s_, n_ = sums.get(v, (0, 0))
+            sums[v] = (s_ + x.float().sum(0), n_ + len(x))
+        means = {v: s_ / n_ for v, (s_, n_) in sums.items()}
+        feats = [(x.float() - means[v]).half() for x, v in zip(feats, g)]
+        n_cls = [len(set(y[g == v])) for v in np.unique(g)]
+        print(f"영상별 평균 빼기 적용: 영상 {len(means)}개, 영상당 행동 종류 평균 {np.mean(n_cls):.2f}개 "
+              f"(1개뿐인 영상 {np.mean(np.array(n_cls) == 1):.0%})")
+        if args.use_aug:
+            print("주의: --use_aug 증강 특징에는 평균 빼기를 적용하지 않음")
 
     # 미세조정 백본이면 검증·시험 영상이 백본 학습에 쓰이지 않았는지 확인
     import json, os
@@ -184,6 +203,17 @@ def main():
                   f"검증/시험에 포함됨 -> 결과가 부풀려질 수 있음")
         else:
             print("누수 검사 통과: 검증·시험 영상은 백본 학습에 사용되지 않음")
+    # 운전자 수 / 장면 수 줄이기 (검증·시험은 그대로 두고 학습만)
+    sub_rng = np.random.default_rng(1000 + (args.train_seed or 0))
+    if args.max_train_drivers:
+        drv = np.unique(g[split["train"]])
+        keep = set(sub_rng.choice(drv, min(args.max_train_drivers, len(drv)), replace=False))
+        split["train"] = np.array([i for i in split["train"] if g[i] in keep])
+    if args.max_train_scenes and len(split["train"]) > args.max_train_scenes:
+        split["train"] = np.sort(sub_rng.choice(split["train"], args.max_train_scenes, replace=False))
+    if args.max_train_drivers or args.max_train_scenes:
+        print(f"학습 축소: 운전자 {len(set(g[split['train']]))}명, 장면 {len(split['train'])}개")
+
     present = sorted(set(y.tolist()))
     dim = feats[0].shape[1]
 
@@ -295,6 +325,7 @@ def main():
         "backbone": backbone_name,
         "crop_default": crop_default,
         "face_region": face_region,     # 있으면 앱에서 몸 + 얼굴 특징을 이어 붙여 사용
+        "center": args.center,          # "video" 면 추론 때도 영상 평균 특징을 빼야 함
         "args": vars(args),
     }, path)
     print("\n저장:", path, "(app.py 모델 목록에서 선택 가능)")

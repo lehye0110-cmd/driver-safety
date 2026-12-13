@@ -324,6 +324,12 @@ class Segment:
 # ---------------------------------------------------------------
 PHONE_CLASSES = (1, 2)      # 통화, 휴대폰조작
 PHONE_STRICT_THR = 0.99     # 휴대폰이 안 보이는 구간의 통화/휴대폰조작은 이 확신도 이상만 인정
+# 졸음 사람별 기준점 보정 (DMD 실험: 운전자별 AUC 0.73~0.99 인데 사람마다 영점이 달라 오경보·놓침 발생)
+#   이 영상 졸음 점수의 하위 DROWSY_BASELINE_PCT% = 평소(깨어 있을 때) 수준 -> 그보다 DROWSY_MARGIN 이상 높을 때만 졸음
+#   오프라인 확인: 졸음 탐지 50.1% / 오경보 15.2% (0.75 기준) -> 55.5% / 1.0% (보정)
+DROWSY_BASELINE_PCT = 20
+DROWSY_MARGIN = 0.2
+DROWSY_BASELINE_MIN_WINDOWS = 10      # 2초 창이 이보다 적으면(약 7초 미만 영상) 기준점을 못 믿어서 보정 안 함
 DROWSY_MIN_DUR = 2.5        # 졸음운전은 2.5초 이상 이어질 때만 인정 (눈 깜빡임 오인 방지)
 _YOLO = {}
 
@@ -474,9 +480,21 @@ def phone_in_windows(end_times, phone_t, phone_c, window=SEQ_LEN / SAMPLE_FPS):
     return out
 
 
+def drowsy_baseline_flags(probs, pct=None, margin=None, min_windows=None):
+    """사람별 기준점 보정: (졸음으로 볼 창 bool 배열, 기준점). 창이 너무 적으면 (None, None)"""
+    pct = DROWSY_BASELINE_PCT if pct is None else pct
+    margin = DROWSY_MARGIN if margin is None else margin
+    min_windows = DROWSY_BASELINE_MIN_WINDOWS if min_windows is None else min_windows
+    p = np.asarray(probs)[:, 4]
+    if len(p) < min_windows:
+        return None, None
+    base = float(np.percentile(p, pct))
+    return p - base >= margin, base
+
+
 def to_segments(end_times, probs, threshold=0.5, fill_gap=1,
                 min_duration=1.0, strict=None, strict_thr=PHONE_STRICT_THR,
-                strict_classes=PHONE_CLASSES, step=None):
+                strict_classes=PHONE_CLASSES, step=None, drowsy_flag=None):
     """
     - 확률이 threshold 미만이면 정상(추정) (4가지 위험 행동 중 어느 것도 확실하지 않음)
       threshold 는 숫자(모든 클래스 공통) 또는 {클래스 번호: 임계값} (클래스별)
@@ -498,6 +516,11 @@ def to_segments(end_times, probs, threshold=0.5, fill_gap=1,
         weak = (np.asarray(strict, bool) & np.isin(labels, strict_classes)
                 & (probs.max(1) < strict_thr))
         labels[weak] = UNKNOWN
+    if drowsy_flag is not None:
+        # 졸음은 '이 사람 평소보다 충분히 높을 때'만 (사람별 기준점 보정)
+        flag = np.asarray(drowsy_flag, bool)
+        labels[(labels == 4) & ~flag] = UNKNOWN
+        labels[flag] = 4
 
     # 짧은 미확인 메우기
     labels = labels.copy()

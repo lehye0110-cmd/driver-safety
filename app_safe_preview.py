@@ -68,7 +68,8 @@ def fmt(sec):
     return f"{int(sec // 60):02d}:{sec % 60:04.1f}"
 
 
-FINAL_MODEL = MODEL_DIR / "checkpoints" / "seq_small_lstm_convnext_crop.pth"   # 최종 고정 모델
+FINAL_MODEL = MODEL_DIR / "checkpoints" / "seq_small_lstm_convnext_crop.pth"   # 최종 고정 모델 (089만)
+DMD_MODEL = MODEL_DIR / "checkpoints" / "seq_small_lstm_convnext_crop_dmd.pth"  # 089 + DMD 졸음·정상 (train_with_dmd.py --final)
 
 
 def find_checkpoints(show_all=False):
@@ -90,6 +91,19 @@ def checkpoint_meta(path, mtime):
                                   "class_thresholds", "test_scene_f1")}
 
 
+@st.cache_data(show_spinner=False, max_entries=20)
+def find_person_region(video_hash, _video_bytes, suffix, rotate_opt):
+    """영상마다 운전자 위치(화면 비율 x, y, w, h) - make_dmd_drowsy.py 와 같은 inf.driver_region(side='largest')"""
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as f:
+        f.write(_video_bytes)
+        tmp = Path(f.name)
+    try:
+        r = inf.driver_region(str(tmp), side="largest")
+        return None if r is None else tuple(round(float(v), 4) for v in r)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 @st.cache_resource(show_spinner="실제 학습 모델을 불러오는 중...")
 def load_model(path, checkpoint_mtime):
     head, dim, meta = inf.load_head(path, DEVICE)
@@ -101,7 +115,7 @@ def load_model(path, checkpoint_mtime):
     return backbone, head, backbone_name, meta
 
 
-def analyze_actual(video_bytes, suffix, ckpt_path, crop_mode, manual_crop, driver_side="right"):
+def analyze_actual(video_bytes, suffix, ckpt_path, crop_mode, manual_crop, driver_side="right", run_phone=False):
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as f:
         f.write(video_bytes)
         tmp = Path(f.name)
@@ -125,7 +139,8 @@ def analyze_actual(video_bytes, suffix, ckpt_path, crop_mode, manual_crop, drive
         phone_t = phone_c = None
         phone_err = None
         try:
-            phone_t, phone_c = inf.phone_presence(str(tmp), crop_norm=crop_tuple)
+            if run_phone:      # YOLO 휴대폰 확인은 켰을 때만 (비교 수치용 분석엔 YOLO 를 돌리지 않음)
+                phone_t, phone_c = inf.phone_presence(str(tmp), crop_norm=crop_tuple)
         except Exception as e:
             phone_err = str(e)
         return {
@@ -141,14 +156,15 @@ def analyze_actual(video_bytes, suffix, ckpt_path, crop_mode, manual_crop, drive
         tmp.unlink(missing_ok=True)
 
 
-def analyze_yolo(video_bytes, suffix, side="right"):
+def analyze_yolo(video_bytes, suffix, side="right", weights=None):
     """팀원 YOLO 행동 모델로 분석 (비교용). 결과 형식은 analyze_actual 과 같음"""
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as f:
         f.write(video_bytes)
         tmp = Path(f.name)
     try:
         start = time.perf_counter()
-        end_times, probs, duration, n = inf.yolo_behavior_windows(str(tmp), side=side)
+        end_times, probs, duration, n = inf.yolo_behavior_windows(
+            str(tmp), weights=weights or inf.YOLO_BEHAVIOR_WEIGHTS, side=side)
         return {
             "end_times": end_times, "probs": probs, "duration": duration, "n_frames": n,
             "elapsed": time.perf_counter() - start, "backbone": "YOLO26n (팀원 행동 모델)",
@@ -227,26 +243,49 @@ if not ckpts:
 
 MY_MODEL = "ConvNeXt + LSTM (내 모델)"
 YOLO_MODEL = "YOLO 행동 모델 (LSTM 데이터로 재학습)"
+YOLO_CROP_MODEL = "YOLO 행동 모델 (운전자 크롭으로 학습)"
+YOLO_WEIGHTS = {YOLO_MODEL: inf.YOLO_BEHAVIOR_WEIGHTS,
+                YOLO_CROP_MODEL: str(APP_DIR / "yolo_behavior" / "best_crop.pt")}
 
 with st.sidebar:
     st.header("분석 설정")
-    model_kind = st.radio("분석 모델", [MY_MODEL, YOLO_MODEL],
-                          help="같은 영상을 두 모델로 각각 분석하면 아래에 비교표가 나옵니다.")
-    is_yolo = model_kind == YOLO_MODEL
-    if is_yolo:
+    model_kind = st.radio("분석 모델", [MY_MODEL, YOLO_MODEL, YOLO_CROP_MODEL],
+                          help="같은 영상을 여러 모델로 각각 분석하면 아래에 비교표가 나옵니다.")
+    is_yolo = model_kind in YOLO_WEIGHTS
+    is_crop_yolo = model_kind == YOLO_CROP_MODEL
+    if is_crop_yolo:
+        st.caption("YOLO26n 행동 모델 (yolo_behavior/best_crop.pt) — 같은 데이터를 팀원 크롭(DriverCropper)으로 "
+                   "잘라서 학습. 앱에서도 팀원 크롭을 거쳐 판단합니다. "
+                   "AI-Hub 시험 Macro F1 0.425 (화면 전체 모델 0.501).")
+    elif is_yolo:
         st.caption("YOLO26n 행동 모델 (yolo_behavior/best.pt) — 팀원 모델을 LSTM과 같은 데이터·분할로 재학습. "
                    "화면 전체로 학습해 화면 전체를 넣고, 초당 8프레임을 각각 판단합니다. "
                    "최소 지속시간·점수 규칙은 내 모델과 같게 적용합니다.")
     else:
-        st.caption("ConvNeXtV2 + LSTM 최종 모델 (convnext_lstm/checkpoints/seq_small_lstm_convnext_crop.pth)")
+        st.caption("ConvNeXtV2 + LSTM (convnext_lstm/checkpoints)")
     ckpt = ckpts[0]
+    use_baseline = False
+    if not is_yolo:
+        if DMD_MODEL.exists() and st.checkbox("DMD 졸음 데이터로 함께 학습한 모델 사용 (권장)", value=True,
+                                              help="089 + DMD 졸음·정상 구간을 같이 학습. 처음 보는 DMD 운전자 졸음 구분력(AUC) 0.49 -> 0.84"):
+            ckpt = DMD_MODEL
+        use_baseline = st.checkbox("졸음: 사람별 기준점 보정", value=(ckpt == DMD_MODEL),
+                                   help=f"이 영상 졸음 점수의 하위 {inf.DROWSY_BASELINE_PCT}%를 평소 수준으로 보고, "
+                                        f"그보다 {inf.DROWSY_MARGIN} 이상 높을 때만 졸음으로 판단합니다. "
+                                        "DMD 오프라인 확인: 오경보 15% -> 1%. DMD 모델과 함께 쓸 때 의미가 있습니다.")
+        st.caption(f"사용 체크포인트: {ckpt.name}")
     meta0 = checkpoint_meta(str(ckpt), ckpt.stat().st_mtime_ns)
     rotate_opt = st.selectbox("영상 회전", ["자동", "0°", "90° (시계 방향)", "180°", "270° (시계 방향)"],
                               help="휴대폰으로 찍은 영상이 뒤집혀 보이면 바꾸세요.")
     inf.ROTATE = None if rotate_opt == "자동" else int(rotate_opt.split("°")[0])
     driver_side = "right"
     manual_crop = None
-    if is_yolo:
+    if is_crop_yolo:
+        # 크롭으로 학습한 모델 -> 팀원 크롭 항상 사용
+        crop_mode = "팀원 크롭"
+        side_opt = st.selectbox("운전석 위치 (팀원 크롭)", ["오른쪽 (AI-Hub 구도)", "왼쪽", "모름 (가장 크게 보이는 사람)"])
+        driver_side = {"오른쪽": "right", "왼쪽": "left", "모름": "largest"}[side_opt.split(" ")[0]]
+    elif is_yolo:
         # 재학습 YOLO 는 화면 전체 이미지로 학습 -> 기본은 전체 화면. 팀원 크롭은 선택
         crop_mode = "전체 화면"
         driver_side = None
@@ -258,8 +297,14 @@ with st.sidebar:
             driver_side = {"오른쪽": "right", "왼쪽": "left", "모름": "largest"}[side_opt.split(" ")[0]]
     else:
         # 내 모델: 내 크롭
-        crop_mode = st.selectbox("운전자 영역 (내 크롭)", ["자동(학습 설정)", "전체 화면", "수동 영역"])
-    if crop_mode == "수동 영역":
+        crop_mode = st.selectbox("운전자 영역 (내 크롭)", ["자동(학습 설정)", "가운데 정사각형 (DMD 정면·셀카)", "전체 화면", "수동 영역",
+                                                          "사람 위치 찾기 (YOLO 사용, 비교 수치 아님)"],
+                                 help="학습 설정: AI-Hub 089 평균 운전자 위치(고정). "
+                                      "가운데 정사각형: 화면 가운데를 세로 전체 크기로 자름(DMD 정면 카메라 학습과 같은 방법, YOLO 없음). "
+                                      "사람 위치 찾기: 사람 탐지 YOLO 로 위치를 찾음 (시연 편의용, ConvNeXt vs YOLO 비교 수치에는 쓰지 않음)")
+        if crop_mode == "가운데 정사각형 (DMD 정면·셀카)":
+            crop_mode, manual_crop = "수동 영역", (0.21875, 0.0, 0.5625, 1.0)
+    if crop_mode == "수동 영역" and manual_crop is None:
         d = meta0.get("crop_default") or [0.5, 0.05, 0.45, 0.9]   # 학습 데이터의 평균 운전자 위치에서 시작
         x = st.slider("왼쪽 (%)", 0, 100, int(d[0] * 100))
         y = st.slider("위 (%)", 0, 100, int(d[1] * 100))
@@ -276,12 +321,14 @@ with st.sidebar:
         min_dur = st.slider("최소 행동 지속시간 (초)", 0.5, 5.0, 2.0, 0.5,
                             help="이보다 짧게 잠깐 튀는 예측은 위험 행동으로 세지 않습니다 (오경보 감소).")
         fill_gap = st.slider("일시적 공백 연결 (0.5초 단위)", 0, 4, 1)
-    # 고정 규칙 (inference.py 에서 변경): 졸음운전 최소 지속시간, YOLO 휴대폰 확인
+    # 고정 규칙 (inference.py 에서 변경): 졸음운전 최소 지속시간
     drowsy_min_dur = inf.DROWSY_MIN_DUR
-    use_phone = True
     strict_thr = inf.PHONE_STRICT_THR
-    st.caption(f"고정 규칙: 졸음운전은 {drowsy_min_dur:g}초 이상 지속될 때만 인정 · "
-               f"휴대폰이 안 보이면 통화/휴대폰조작은 확신도 {strict_thr:.2f} 이상만 인정 (YOLO)")
+    use_phone = (not is_yolo) and st.checkbox(
+        "YOLO 휴대폰 확인 규칙 (시연용)", value=False,
+        help=f"휴대폰이 안 보이면 통화/휴대폰조작은 확신도 {strict_thr:.2f} 이상만 인정. YOLO(yolov8s)를 쓰므로 "
+             "ConvNeXt vs YOLO 비교에서는 끄고 봅니다.")
+    st.caption(f"고정 규칙: 졸음운전은 {drowsy_min_dur:g}초 이상 지속될 때만 인정")
     with st.expander("점수 규칙"):
         penalty = {}
         for c, (per_cnt, per_sec) in inf.DEFAULT_PENALTY.items():
@@ -302,9 +349,19 @@ video_bytes = uploaded.getvalue()
 suffix = Path(uploaded.name).suffix.lower() or ".mp4"
 import hashlib
 video_hash = hashlib.sha256(video_bytes).hexdigest()
-analysis_key = ((video_hash, YOLO_MODEL, rotate_opt, driver_side) if is_yolo else
+if not is_yolo and crop_mode == "사람 위치 찾기 (YOLO 사용, 비교 수치 아님)":
+    with st.spinner("운전자 위치를 찾는 중..."):
+        try:
+            manual_crop = find_person_region(video_hash, video_bytes, suffix, rotate_opt)
+        except Exception as e:
+            manual_crop = None
+            st.warning(f"사람 탐지 실패: {e}")
+    if manual_crop is None:
+        st.warning("운전자를 찾지 못해 학습 설정 위치를 사용합니다.")
+        crop_mode = "자동(학습 설정)"
+analysis_key = ((video_hash, model_kind, rotate_opt, driver_side) if is_yolo else
                 (video_hash, str(ckpt), ckpt.stat().st_mtime_ns, crop_mode, manual_crop, rotate_opt,
-                 driver_side))
+                 driver_side, use_phone))
 
 st.video(video_bytes)
 
@@ -323,7 +380,7 @@ if ok:
     H, W = frame.shape[:2]
     preview_crop = None
     if not is_yolo and crop_mode != "전체 화면":
-        preview_crop = manual_crop if crop_mode == "수동 영역" else (
+        preview_crop = manual_crop if crop_mode in ("수동 영역", "사람 위치 찾기 (YOLO 사용, 비교 수치 아님)") else (
             tuple(meta0.get("crop_default")) if meta0.get("crop") and meta0.get("crop_default") else None)
     with st.expander("분석할 화면 확인", expanded=True):
         st.caption(f"적용 회전: {rot}° · 사람이 거꾸로/옆으로 보이면 사이드바 '영상 회전'에서 바로잡으세요.")
@@ -360,8 +417,8 @@ run_clicked = st.button("운전 영상 분석 시작", type="primary")
 if run_clicked:
     try:
         with st.spinner(f"{model_kind}로 분석하고 있습니다..."):
-            result = (analyze_yolo(video_bytes, suffix, driver_side) if is_yolo else
-                      analyze_actual(video_bytes, suffix, str(ckpt), crop_mode, manual_crop, driver_side))
+            result = (analyze_yolo(video_bytes, suffix, driver_side, YOLO_WEIGHTS.get(model_kind)) if is_yolo else
+                      analyze_actual(video_bytes, suffix, str(ckpt), crop_mode, manual_crop, driver_side, use_phone))
         st.session_state.setdefault("analyses", {})[analysis_key] = result
     except Exception as e:
         st.error(f"실제 모델 분석 중 오류: {e}")
@@ -385,11 +442,14 @@ try:
     dur_rule[4] = drowsy_min_dur
     strict = None
     n_vetoed = 0
+    drowsy_flag, drowsy_base = (None, None)
+    if use_baseline and not is_yolo:
+        drowsy_flag, drowsy_base = inf.drowsy_baseline_flags(result["probs"])
     if use_phone and not is_yolo and result.get("phone_t") is not None:
         has_phone = inf.phone_in_windows(result["end_times"], result["phone_t"], result["phone_c"])
         strict = ~has_phone
         _, ev_no = inf.to_segments(result["end_times"], result["probs"], threshold=thr_used,
-                                   fill_gap=fill_gap, min_duration=dur_rule)
+                                   fill_gap=fill_gap, min_duration=dur_rule, drowsy_flag=drowsy_flag)
     if is_yolo:
         # 프레임 단위(1/8초): 공백 연결 기준을 같은 시간(0.5초 x fill_gap)으로 환산
         segments, events = inf.to_segments(result["end_times"], result["probs"], threshold=0.0,
@@ -397,7 +457,7 @@ try:
                                            step=1.0 / inf.SAMPLE_FPS)
     else:
         segments, events = inf.to_segments(result["end_times"], result["probs"], threshold=thr_used, fill_gap=fill_gap, min_duration=dur_rule,
-                                           strict=strict, strict_thr=strict_thr)
+                                           strict=strict, strict_thr=strict_thr, drowsy_flag=drowsy_flag)
     if strict is not None:
         n_vetoed = sum(e.label in inf.PHONE_CLASSES for e in ev_no) - sum(e.label in inf.PHONE_CLASSES for e in events)
     score, stats, raw = inf.safety_score(events, result["duration"], penalty)
@@ -417,11 +477,17 @@ st.markdown('<div class="section">02 · 분석 결과</div>',unsafe_allow_html=T
 st.caption(f"분석 모델: **{model_kind}**")
 cmp_rows = [v for (h, _), v in st.session_state.get("compare", {}).items() if h == video_hash]
 if len(cmp_rows) >= 2:
-    st.markdown("**두 모델 비교 (같은 영상, 같은 점수 규칙)**")
+    st.markdown("**모델 비교 (같은 영상, 같은 점수 규칙)**")
     st.dataframe(pd.DataFrame(cmp_rows).set_index("모델"), width="stretch")
 elif len(cmp_rows) == 1:
-    other = MY_MODEL if is_yolo else YOLO_MODEL
-    st.caption(f"사이드바에서 '{other}'를 골라 같은 영상을 분석하면 두 모델 비교표가 나옵니다.")
+    st.caption("사이드바에서 다른 분석 모델을 골라 같은 영상을 분석하면 비교표가 나옵니다.")
+if use_baseline and not is_yolo:
+    if drowsy_base is None:
+        st.caption(f"졸음 기준점 보정: 영상이 짧아(2초 판단 구간 {len(result['probs'])}개) 적용하지 않음")
+    else:
+        st.caption(f"졸음 기준점 보정: 이 영상 평소 졸음 점수 {drowsy_base:.2f} -> "
+                   f"{drowsy_base + inf.DROWSY_MARGIN:.2f} 이상일 때만 졸음 "
+                   f"(졸음으로 본 구간 {int(drowsy_flag.sum())}/{len(drowsy_flag)}개)")
 if use_phone and not is_yolo:
     if result.get("phone_t") is not None:
         seen = float((result["phone_c"] > 0).mean())
@@ -485,7 +551,7 @@ else:
     st.warning("현재 동영상이 40MB를 초과합니다. 영상까지 포함한 단일 HTML이 너무 커질 수 있어 내보내기를 제한했습니다. 짧은 MP4 데모 클립으로 다시 분석해 주세요.")
 
 with st.expander("개발 및 모델 처리 정보"):
-    st.write(f"체크포인트: `{inf.YOLO_BEHAVIOR_WEIGHTS if is_yolo else ckpt.name}` · 백본: **{result['backbone']}** · GPU: **{DEVICE}**")
+    st.write(f"체크포인트: `{Path(YOLO_WEIGHTS[model_kind]).name if is_yolo else ckpt.name}` · 백본: **{result['backbone']}** · GPU: **{DEVICE}**")
     st.write(f"추출 프레임: {result['n_frames']}장 · 분석 소요: {result['elapsed']:.1f}초 · 규칙기반 총 감점: {raw:.1f}점")
     if isinstance(thr_used, dict):
         st.write("판단 임계값(클래스별): " + ", ".join(

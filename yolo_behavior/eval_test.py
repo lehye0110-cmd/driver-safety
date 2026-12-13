@@ -40,10 +40,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="../yolo_data")
     ap.add_argument("--models", nargs="+", default=["best.pt", "runs/lstm_data/weights/best.pt"])
+    ap.add_argument("--split", default="test", help="test = AI-Hub 시험 운전자, test_own = 직접 찍은 시험 영상")
     a = ap.parse_args()
-    imgs = sorted((Path(a.data) / "images" / "test").glob("*.jpg"))
-    labs = [Path(a.data) / "labels" / "test" / (p.stem + ".txt") for p in imgs]
-    print(f"시험 이미지 {len(imgs)}장 (LSTM 과 같은 시험 운전자)\n")
+    imgs = sorted((Path(a.data) / "images" / a.split).glob("*.jpg"))
+    labs = [Path(a.data) / "labels" / a.split / (p.stem + ".txt") for p in imgs]
+    print(f"시험 이미지 {len(imgs)}장 ({a.split})\n")
     print(f"{'모델':<34} " + " ".join(f"{n:>6}" for n in NAMES) + f" {'Macro':>6} {'정확도':>6} {'정상오경보':>8}")
     for w in a.models:
         if not Path(w).exists():

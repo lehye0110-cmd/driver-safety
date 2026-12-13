@@ -9,6 +9,8 @@ yolo_behavior 폴더에서 실행:
     python train_lstm_data.py                       # 30 epoch
     python train_lstm_data.py --epochs 10           # 빨리 확인
     python train_lstm_data.py --model yolo26n.pt    # COCO 사전학습부터 새로
+    직접 찍은 영상 추가 후 미세조정 (학습률 낮게, 예열 없이 -> 기존 실력 유지):
+    python train_lstm_data.py --epochs 10 --lr0 0.001 --warmup 0 --name own
 """
 import argparse
 from pathlib import Path
@@ -26,7 +28,11 @@ if __name__ == "__main__":
     ap.add_argument("--model", default="best.pt")
     ap.add_argument("--epochs", type=int, default=30)
     ap.add_argument("--batch", type=int, default=16)
+    ap.add_argument("--lr0", type=float, default=0.01, help="처음 학습률 (이어 학습은 0.001 권장)")
+    ap.add_argument("--warmup", type=float, default=3.0, help="예열 epoch (이어 학습은 0 권장)")
+    ap.add_argument("--name", default="lstm_data")
     a = ap.parse_args()
     YOLO(a.model).train(data=a.data, epochs=a.epochs, patience=10, imgsz=640, batch=a.batch,
-                        workers=4, seed=0, project=str(Path("runs").resolve()), name="lstm_data", exist_ok=True, **AUG)
-    print("새 모델: runs/lstm_data/weights/best.pt")
+                        workers=4, seed=0, project=str(Path("runs").resolve()), name=a.name, exist_ok=True,
+                        lr0=a.lr0, warmup_epochs=a.warmup, **AUG)
+    print(f"새 모델: runs/{a.name}/weights/best.pt")
