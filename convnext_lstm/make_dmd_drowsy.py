@@ -76,6 +76,8 @@ def main():
     ap.add_argument("--margin", type=float, default=0.5, help="정상으로 볼 때 앞뒤로 비워둘 초")
     ap.add_argument("--side", default="largest", choices=["right", "left", "largest"])
     ap.add_argument("--crop", default="center", choices=["center", "person"])
+    ap.add_argument("--backbone", default=None,
+                    help="특징 뽑을 백본 (기본: 체크포인트 기록). finetune_stage.py 백본 .pth 경로 가능")
     a = ap.parse_args()
 
     anns = sorted(glob.glob(str(Path(a.root) / "dmd-dataset-drowsiness-*" / "**" / "*_ann_drowsiness.json"),
@@ -98,12 +100,16 @@ def main():
     if bb not in ("convnext", "convnext_ft", "resnet18"):      # 앱과 같은 방식: 이름이 없거나 다르면 특징 차원으로
         bb = {640: "convnext", 512: "resnet18"}.get(dim)
     print(f"백본: {bb} (체크포인트 기록 {meta.get('backbone')!r}, 특징 차원 {dim})")
+    if a.backbone:
+        bb = a.backbone
+        print(f"백본 직접 지정: {bb} (아래 '기존 모델 성능'은 백본이 달라 참고용 아님)")
     backbone = inf.load_backbone(bb, dev)
     present = meta.get("present_classes") or [1, 2, 3, 4]
     thr = meta.get("class_thresholds") or {c: meta.get("threshold") or 0.9 for c in present}
     thr = {int(k): float(v) for k, v in thr.items()}
 
-    out_dir = Path(f"cache/dmd_drowsy_{a.camera}" + ("_center" if a.crop == "center" else ""))
+    out_dir = Path(f"cache/dmd_drowsy_{a.camera}" + ("_center" if a.crop == "center" else "")
+                   + (f"_{Path(a.backbone).stem}" if a.backbone else ""))
     out_dir.mkdir(parents=True, exist_ok=True)
     rows, wins = [], []
     t0 = time.time()

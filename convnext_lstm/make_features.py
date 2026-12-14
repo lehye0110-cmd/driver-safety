@@ -114,7 +114,7 @@ def main():
     p.add_argument("--index", nargs="+", default=["index_TS2.csv"])
     p.add_argument("--per_class", type=int, default=1500)
     p.add_argument("--backbone", default="convnext",
-                   choices=["convnext", "convnext_ft", "resnet18"])
+                   help="convnext / convnext_ft / resnet18 또는 finetune_stage.py 백본 .pth 경로")
     p.add_argument("--crop", action="store_true",
                    help="라벨의 운전자 박스로 잘라서 사용 (build_index.py 다시 실행 필요)")
     p.add_argument("--same_as", default=None,
@@ -164,7 +164,8 @@ def main():
     suffix = "_crop" if args.crop else ""
     if args.face:
         suffix = "_face"
-    out_dir = Path("cache") / f"frames_{args.backbone}{suffix}"
+    bb_name = Path(args.backbone).stem if str(args.backbone).endswith(".pth") else args.backbone
+    out_dir = Path("cache") / f"frames_{bb_name}{suffix}"
     out_dir.mkdir(parents=True, exist_ok=True)
     if region is not None:
         import json

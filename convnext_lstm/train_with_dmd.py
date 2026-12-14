@@ -20,6 +20,7 @@ import time
 import numpy as np
 import pandas as pd
 import torch
+from sklearn.metrics import f1_score
 from sklearn.model_selection import KFold
 
 from dataset import CLASS_NAMES, NUM_CLASSES
@@ -54,7 +55,7 @@ def eval_dmd(model, sessions, device):
         for (s, wl), pp in zip(d["wins"], p):
             c = int(pp.argmax())
             pred = c if pp[c] >= THR.get(c, 0.9) else NORMAL
-            rows.append({"driver": d["driver"], "label": wl, "pred": pred, "top": c,
+            rows.append({"driver": d["driver"], "session": d["session"], "label": wl, "pred": pred, "top": c,
                          "p_drowsy": float(pp[DROWSY])})
     return pd.DataFrame(rows)
 
@@ -66,10 +67,22 @@ def summarize(W):
         # 졸음 창의 졸음 확률이 정상 창보다 높을 확률 (임계값과 무관한 구분력, 0.5 = 우연)
         pd_, pn = d["p_drowsy"].to_numpy(), n["p_drowsy"].to_numpy()
         auc = float(((pd_[:, None] > pn[None, :]).mean() + 0.5 * (pd_[:, None] == pn[None, :]).mean()))
-    return {"auc": auc,"drowsy_recall": (d["pred"] == DROWSY).mean() if len(d) else np.nan,
+    # 사람별 기준점 보정 (앱과 같은 방식: 녹화마다 졸음 점수 하위 20% + 0.2)
+    cal_r = cal_f = np.nan
+    if "session" in W.columns and len(W):
+        base = W.groupby("session")["p_drowsy"].transform(lambda s: np.percentile(s, 20))
+        flag = (W["p_drowsy"] - base) >= 0.2
+        cal_r = flag[W["label"] == DROWSY].mean() if len(d) else np.nan
+        cal_f = flag[W["label"] == NORMAL].mean() if len(n) else np.nan
+    return {"auc": auc, "recall_cal": cal_r, "fa_cal": cal_f, "drowsy_recall": (d["pred"] == DROWSY).mean() if len(d) else np.nan,
             "drowsy_top": (d["top"] == DROWSY).mean() if len(d) else np.nan,
             "normal_fa": (n["pred"] != NORMAL).mean() if len(n) else np.nan,
             "n_drowsy": len(d), "n_normal": len(n)}
+
+
+def per_class(r, y, split, present):
+    pc = f1_score(y[split["test"]], r["scene_pred"], labels=present, average=None, zero_division=0)
+    return " / ".join(f"{CLASS_NAMES[c]} {v:.3f}" for c, v in zip(present, pc))
 
 
 def train_one(feats, y, split, dmd_train, args, device, rng, dmd_normal=()):
@@ -132,6 +145,11 @@ def main():
     ap.add_argument("--dmd_normal", default="oe", choices=["oe", "none"])
     ap.add_argument("--oe_weight", type=float, default=0.5, help="정상 창 '고르게' 손실 가중치")
     ap.add_argument("--normal_repeat", type=int, default=4, help="DMD 정상 창을 한 epoch 에 몇 번 넣을지 (개수가 적어서)")
+    ap.add_argument("--folds_run", type=int, nargs="+", default=None, help="돌릴 묶음 번호 (기본: 전부)")
+    ap.add_argument("--tag", default="", help="결과 파일 이름 뒤에 붙일 말 (예: _st1)")
+    ap.add_argument("--backbone", default=None,
+                    help="--final 때 체크포인트에 기록할 백본 (특징을 뽑은 백본 .pth 경로). 앱이 이걸 읽어 같은 백본을 씀")
+    ap.add_argument("--save", default="checkpoints/seq_small_lstm_convnext_crop_dmd.pth", help="--final 저장 경로")
     ap.add_argument("--final", action="store_true", help="DMD 전체로 학습해 앱용 모델 저장")
     ap.add_argument("--seed", type=int, default=42)
     a = ap.parse_args()
@@ -148,7 +166,7 @@ def main():
         d = torch.load(r.feat, weights_only=False)
         f = d["feats"]
         lab = np.asarray(d["labels"])
-        sessions.append({"driver": r.driver, "feats": f, "wins": dmd_windows(f, lab, d["times"])})
+        sessions.append({"driver": r.driver, "session": r.session, "feats": f, "wins": dmd_windows(f, lab, d["times"])})
     drivers = sorted({s["driver"] for s in sessions})
     print(f"DMD 세션 {len(sessions)}개, 운전자 {len(drivers)}명, "
           f"졸음 창 {sum(w == DROWSY for s in sessions for _, w in s['wins'])}개, "
@@ -166,11 +184,14 @@ def main():
         model, ep = train_one(feats, y, split, drowsy_windows(sessions), a, device, rng,
                               normal_windows(sessions))
         r = evaluate(model, feats, y, split["test"], device, present)
-        print(f"089 시험 장면 F1 {r['scene_f1']:.3f} (best epoch {ep})")
+        print(f"089 시험 장면 F1 {r['scene_f1']:.3f} (best epoch {ep}) | 클래스별 " + per_class(r, y, split, present))
         base = torch.load("checkpoints/seq_small_lstm_convnext_crop.pth", weights_only=False)
         out = dict(base, state_dict=model.state_dict(), test_scene_f1=r["scene_f1"],
                    model=a.model, dmd_drowsy=True)
-        path = "checkpoints/seq_small_lstm_convnext_crop_dmd.pth"
+        if a.backbone:
+            out["backbone"] = a.backbone
+            print("백본 기록:", a.backbone)
+        path = a.save
         torch.save(out, path)
         print("저장:", path, "(임계값 등 설정은 최종 모델에서 복사)")
         return
@@ -179,6 +200,8 @@ def main():
     kf = KFold(n_splits=min(a.folds, len(drivers)), shuffle=True, random_state=a.seed)
     t0 = time.time()
     for k, (tr_i, te_i) in enumerate(kf.split(drivers), 1):
+        if a.folds_run and k not in a.folds_run:
+            continue
         te_drv = {drivers[i] for i in te_i}
         tr_s = [s for s in sessions if s["driver"] not in te_drv]
         te_s = [s for s in sessions if s["driver"] in te_drv]
@@ -187,10 +210,12 @@ def main():
                                   np.random.default_rng(a.seed + k),
                                   normal_windows(tr_s) if use_dmd else [])
             r = evaluate(model, feats, y, split["test"], device, present)
+            pc = f1_score(y[split["test"]], r["scene_pred"], labels=present, average=None, zero_division=0)
             W = eval_dmd(model, te_s, device)
             sm = summarize(W)
             tag = "089+DMD" if use_dmd else "089만"
-            results.append({"fold": k, "train": tag, "089_test_f1": r["scene_f1"], "epoch": ep, **sm})
+            results.append({"fold": k, "train": tag, "089_test_f1": r["scene_f1"], "epoch": ep, **sm,
+                            **{f"f1_{CLASS_NAMES[c]}": float(v) for c, v in zip(present, pc)}})
             if use_dmd:
                 all_w.append(W.assign(fold=k))
             print(f"[묶음 {k}] {tag:7s} 시험 운전자 {sorted(te_drv)} | 089 시험 F1 {r['scene_f1']:.3f} | "
@@ -198,9 +223,12 @@ def main():
                   f"정상 오경보 {sm['normal_fa']:.1%}  ({time.time() - t0:.0f}초)")
 
     R = pd.DataFrame(results)
-    R.to_csv(f"dmd_train_result_{a.dmd_normal}.csv", index=False, encoding="utf-8-sig")
+    R.to_csv(f"dmd_train_result_{a.dmd_normal}{a.tag}.csv", index=False, encoding="utf-8-sig")
     print("\n===== 평균 (DMD 는 학습에 안 쓴 운전자 기준) =====")
-    print(R.groupby("train")[["089_test_f1", "drowsy_recall", "drowsy_top", "normal_fa", "auc"]].mean().round(3))
+    print(R.groupby("train")[["089_test_f1", "drowsy_recall", "drowsy_top", "normal_fa", "auc",
+                              "recall_cal", "fa_cal"]].mean().round(3))
+    print("\n089 클래스별 F1 (시험 장면):")
+    print(R.groupby("train")[[c for c in R.columns if c.startswith("f1_")]].mean().round(3))
     if all_w:
         W = pd.concat(all_w)
         print("\n089+DMD 모델, 운전자별:")
@@ -213,8 +241,8 @@ def main():
                   f"정상창 {s[s['label'] == NORMAL]['p_drowsy'].mean():.2f}")
         sm = summarize(W)
         print(f"\n전체 AUC {sm['auc']:.2f} (사람 섞어서) -> 운전자별 AUC 가 높은데 전체가 낮으면 '사람마다 기준점이 다름'")
-        W.to_csv(f"dmd_windows_{a.dmd_normal}.csv", index=False, encoding="utf-8-sig")
-    print(f"\n저장: dmd_train_result_{a.dmd_normal}.csv")
+        W.to_csv(f"dmd_windows_{a.dmd_normal}{a.tag}.csv", index=False, encoding="utf-8-sig")
+    print(f"\n저장: dmd_train_result_{a.dmd_normal}{a.tag}.csv")
 
 
 if __name__ == "__main__":

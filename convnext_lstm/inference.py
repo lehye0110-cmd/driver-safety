@@ -209,6 +209,15 @@ def load_backbone(name, device):
         m = timm.create_model(ckpt["model_name"], pretrained=False,
                               num_classes=0)
         m.load_state_dict(ckpt["state_dict"])
+    elif str(name).endswith(".pth"):
+        # finetune_stage.py 로 마지막 단계를 학습한 백본 (예: checkpoints/backbone_convnext_stage_grl_f1.pth)
+        import timm
+        path = _Path(name)
+        if not path.exists():                  # 앱처럼 다른 폴더에서 실행해도 convnext_lstm 기준으로 찾기
+            path = HERE / name
+        ckpt = torch.load(path, map_location="cpu", weights_only=False)
+        m = timm.create_model(ckpt["model_name"], pretrained=False, num_classes=0)
+        m.load_state_dict(ckpt["state_dict"])
     elif name == "resnet18":
         import torch.nn as nn
         from torchvision.models import resnet18, ResNet18_Weights

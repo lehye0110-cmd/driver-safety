@@ -70,6 +70,8 @@ def fmt(sec):
 
 FINAL_MODEL = MODEL_DIR / "checkpoints" / "seq_small_lstm_convnext_crop.pth"   # 최종 고정 모델 (089만)
 DMD_MODEL = MODEL_DIR / "checkpoints" / "seq_small_lstm_convnext_crop_dmd.pth"  # 089 + DMD 졸음·정상 (train_with_dmd.py --final)
+# 새 ConvNeXt(마지막 단계 학습 + 운전자 방해, finetune_stage.py --final) + LSTM. 백본 경로는 체크포인트에 기록됨
+NEW_MODEL = MODEL_DIR / "checkpoints" / "seq_small_lstm_convnext_st_dmd.pth"
 
 
 def find_checkpoints(show_all=False):
@@ -266,9 +268,16 @@ with st.sidebar:
     ckpt = ckpts[0]
     use_baseline = False
     if not is_yolo:
-        if DMD_MODEL.exists() and st.checkbox("DMD 졸음 데이터로 함께 학습한 모델 사용 (권장)", value=True,
-                                              help="089 + DMD 졸음·정상 구간을 같이 학습. 처음 보는 DMD 운전자 졸음 구분력(AUC) 0.49 -> 0.84"):
-            ckpt = DMD_MODEL
+        options = {}
+        if NEW_MODEL.exists():
+            options["새 ConvNeXt + LSTM (089+DMD, 권장)"] = NEW_MODEL
+        if DMD_MODEL.exists():
+            options["ConvNeXt 고정 + LSTM (089+DMD)"] = DMD_MODEL
+        options["ConvNeXt 고정 + LSTM (089만)"] = ckpts[0]
+        pick = st.radio("내 모델 버전", list(options), index=0,
+                        help="새 ConvNeXt: ConvNeXt 마지막 단계까지 우리 데이터로 학습. "
+                             "묶음 1 확인: 089 시험 F1 0.584 -> 0.666, DMD 졸음 오경보 47% -> 3%")
+        ckpt = options[pick]
         use_baseline = st.checkbox("졸음: 사람별 기준점 보정", value=(ckpt == DMD_MODEL),
                                    help=f"이 영상 졸음 점수의 하위 {inf.DROWSY_BASELINE_PCT}%를 평소 수준으로 보고, "
                                         f"그보다 {inf.DROWSY_MARGIN} 이상 높을 때만 졸음으로 판단합니다. "
