@@ -4,10 +4,10 @@
 
 ## 실행 환경과 설치
 
-Windows PowerShell 기준입니다. 팀원 YOLO 소스는 Git 서브모듈의 고정 커밋을 사용합니다. 이미 복제한 폴더에서는 첫 두 명령 대신 `git submodule update --init --recursive`를 실행합니다.
+Windows PowerShell 기준입니다. 두 모델의 추론 소스와 v4 UI는 이 제출 브랜치에 포함되어 있습니다. 모델 가중치는 아래 표에 따라 준비합니다.
 
 ```powershell
-git clone --branch submission --recurse-submodules https://github.com/lehye0110-cmd/driver-safety.git
+git clone --branch submission https://github.com/lehye0110-cmd/driver-safety.git
 cd driver-safety
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -63,10 +63,10 @@ Windows CPU의 Python 3.12.16, PyTorch 2.15.0+cpu, torchvision 0.29.2+cpu, Strea
 
 - `app_kkwakjaba_v4.py` — 영상 업로드, 모델 선택, 타임라인, 참고 점수, HTML 리포트
 - `convnext_lstm/` — ConvNeXt 특징·시퀀스 추론, 클래스와 모델 정의, 최종 가중치
-- `yolo_final/` — 팀원 부분 탐지 모델 어댑터와 고정 소스 서브모듈
+- `yolo_final/` — 부분 탐지 모델 구현(`modular.py`)과 앱 연동 어댑터(`adapter.py`)
 - `check_submission.py` — 제출 환경의 필수 모듈과 파일 점검
 - `yolo_behavior/predict.py`, `person_detector.pt`, `yolov8s.pt` — v4의 선택 기능인 운전자 위치 찾기와 휴대폰 확인에 쓰이는 보조 자산
 
 학습과 평가에는 AI-Hub 089 운전자 영상과 DMD를 사용했습니다. 원천 영상·라벨, 특징 캐시, 개인 촬영 영상은 배포 파일에 포함하지 않습니다. 카메라 위치와 조명, 손이나 얼굴 가림에 따라 분석 결과가 달라질 수 있습니다.
 
-5조 꽉잡아 · 이은혜, 김윤지, 김민주. 부분 탐지 모델 소스는 [팀원 저장소](https://github.com/driver-risk-detection/driver-risk-detection/tree/2fd747cdd202d0ef7d5d047d57fe52dc6f639904)를 참조합니다.
+5조 꽉잡아 · 이은혜, 김윤지, 김민주.

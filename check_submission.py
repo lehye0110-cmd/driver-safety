@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parent
 REQUIRED_FILES = (
     "convnext_lstm/checkpoints/seq_small_lstm_convnext_st_dmd_phone.pth",
     "convnext_lstm/checkpoints/backbone_convnext_stage_grl_ffinal_phone.pth",
-    "yolo_final/driver-risk-detection/src/modular.py",
+    "yolo_final/modular.py",
     "yolo_final/weights/modular_cls.pt",
     "yolo_final/weights/phone.pt",
     "yolo_final/weights/yolo26n-pose.pt",

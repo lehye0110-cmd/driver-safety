@@ -1,7 +1,7 @@
 """
 yolo_final/adapter.py — 팀원 최종 YOLO 부분 탐지 모델을 우리 데모 앱(app_demo.py) 형식으로 실행
 
-팀원 코드(yolo_final/driver-risk-detection/src/modular.py)를 수정하지 않고 import 해서 쓴다.
+같은 폴더에 포함된 팀의 최종 부분 탐지 소스(modular.py)를 사용한다.
 판단 흐름 (팀원 최종 앱 설명 기준):
   영상 → 초당 5장 → 자세(YOLO26n-pose)·얼굴(MediaPipe)·휴대폰(YOLO26n) 특징 64개 → MLP 4클래스 확률
   → 앞뒤 1초 확률 평균 → 최고 확률 0.5 미만은 보류 → 1초 이상 이어진 위험 구간만 이벤트
@@ -20,15 +20,14 @@ import os
 import sys
 import time
 from contextlib import contextmanager
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
 import cv2
 import numpy as np
 
 HERE = Path(__file__).resolve().parent                      # PythonProject1/yolo_final
-REPO = HERE / "driver-risk-detection"
 WEIGHTS = HERE / "weights"
-sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(HERE.parent / "convnext_lstm"))        # 영상 읽기(회전 보정·한글 경로)는 우리 inference 재사용
 
 # ---- 팀원 최종 앱 규칙 (바꿔야 하면 여기만) ----
@@ -64,9 +63,12 @@ def load_models():
     """모델은 한 번만 불러옴 (앱에서 여러 번 호출해도 로딩 시간은 처음 한 번)"""
     if _MODELS:
         return _MODELS
-    if not (REPO / "src" / "modular.py").is_file():
-        raise FileNotFoundError("팀원 YOLO 소스가 없습니다. git submodule update --init --recursive 를 실행하세요.")
-    import modular
+    source = HERE / "modular.py"
+    if not source.is_file():
+        raise FileNotFoundError(f"부분 탐지 소스가 없습니다: {source}")
+    spec = spec_from_file_location("kkwakjaba_yolo_modular", source)
+    modular = module_from_spec(spec)
+    spec.loader.exec_module(modular)
     cls_path, phone_path = WEIGHTS / "modular_cls.pt", WEIGHTS / "phone.pt"
     missing = [p.name for p in (cls_path, phone_path) if not p.exists()]
     if missing:

@@ -1,3 +1,0 @@
-[submodule "yolo_final/driver-risk-detection"]
-	path = yolo_final/driver-risk-detection
-	url = https://github.com/driver-risk-detection/driver-risk-detection.git
