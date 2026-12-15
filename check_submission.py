@@ -10,6 +10,8 @@ REQUIRED_FILES = (
     "yolo_final/modular.py",
     "yolo_final/weights/modular_cls.pt",
     "yolo_final/weights/phone.pt",
+)
+FIRST_RUN_DOWNLOADS = (
     "yolo_final/weights/yolo26n-pose.pt",
     "yolo_final/weights/face_landmarker.task",
 )
@@ -27,6 +29,9 @@ def main():
         print(f"파일 누락: {name}")
     for name in missing_modules:
         print(f"패키지 누락: {name}")
+    for item in FIRST_RUN_DOWNLOADS:
+        if not (ROOT / item).is_file():
+            print(f"첫 YOLO 분석 시 인터넷 다운로드: {item}")
     if missing_files or missing_modules:
         print("README의 환경 및 모델 준비 절차를 확인하세요.")
         return 1

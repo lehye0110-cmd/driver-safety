@@ -29,7 +29,9 @@ own_videos/
 
 # 팀원 YOLO 저장소 복제본·가중치 (팀원에게 받음), 데모 영상, 인물 확인 결과(사람 얼굴 사진)
 yolo_final/driver-risk-detection/
-yolo_final/weights/
+yolo_final/weights/*
+!yolo_final/weights/modular_cls.pt
+!yolo_final/weights/phone.pt
 convnext_lstm/demo/
 convnext_lstm/person_check/
 

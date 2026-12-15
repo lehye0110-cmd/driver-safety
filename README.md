@@ -22,12 +22,12 @@ Windows CPU의 Python 3.12.16, PyTorch 2.15.0+cpu, torchvision 0.29.2+cpu, Strea
 | --- | --- | --- |
 | 최종 ConvNeXt 백본 | `convnext_lstm/checkpoints/backbone_convnext_stage_grl_ffinal_phone.pth` | 저장소 |
 | 최종 BiLSTM 분류기 | `convnext_lstm/checkpoints/seq_small_lstm_convnext_st_dmd_phone.pth` | 저장소 |
-| 최종 4종 MLP | `yolo_final/weights/modular_cls.pt` | 팀원 제공 파일 |
-| 휴대폰 탐지기 | `yolo_final/weights/phone.pt` | 팀원 제공 파일 |
+| 최종 4종 MLP | `yolo_final/weights/modular_cls.pt` | 제출 저장소에 포함 |
+| 휴대폰 탐지기 | `yolo_final/weights/phone.pt` | 제출 저장소에 포함 |
 | 자세 모델 | `yolo_final/weights/yolo26n-pose.pt` | Ultralytics YOLO26 사전학습 가중치 |
 | 얼굴 랜드마크 모델 | `yolo_final/weights/face_landmarker.task` | Google MediaPipe Face Landmarker |
 
-팀원이 제공한 두 가중치는 아래 SHA-256으로 확인할 수 있습니다. 채점자용 다운로드 링크는 배포 경로와 공유 범위를 확정한 뒤 추가합니다. 자세·얼굴 모델은 네트워크가 가능한 환경에서 최초 분석 시 다운로드할 수 있습니다. 아래 사전 점검은 오프라인 제출을 위해 네 YOLO 파일이 모두 로컬에 있는지 확인합니다.
+MLP와 휴대폰 탐지기 가중치는 저장소를 복제하면 지정된 폴더에 들어 있습니다. 자세·얼굴 모델은 인터넷 연결이 있는 환경에서 첫 YOLO 분석 시 자동으로 내려받습니다. 오프라인에서 실행하려면 표에 적힌 경로에 자세·얼굴 모델을 미리 배치합니다.
 
 | 파일 | SHA-256 |
 | --- | --- |
