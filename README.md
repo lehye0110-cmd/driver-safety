@@ -36,7 +36,7 @@ Windows CPU의 Python 3.12.16, PyTorch 2.15.0+cpu, torchvision 0.29.2+cpu, Strea
 
 ```powershell
 .venv\Scripts\python.exe check_submission.py
-.venv\Scripts\python.exe -m streamlit run app_kkwakjaba_v3.py --server.port 8502
+.venv\Scripts\python.exe -m streamlit run app_kkwakjaba_v4.py --server.port 8502
 ```
 
 ## 사용 방법
@@ -57,15 +57,15 @@ Windows CPU의 Python 3.12.16, PyTorch 2.15.0+cpu, torchvision 0.29.2+cpu, Strea
 | 위험 구간 기준 | 저장된 확신도와 앱에서 선택한 최소 지속시간을 적용 | 확신도 0.5 미만은 판단 보류. 위험 구간은 최소 1초 |
 | 공통 표시 | 휴대폰 사용(통화와 조작 통합), 주의분산(원천 라벨 물건찾기), 졸음 | 같은 세 행동을 표시하며 판단 보류는 별도 표시 |
 
-점수는 검출된 행동의 횟수와 지속시간으로 감점하고 영상 길이에 따라 보정한 참고 지표입니다. 공유·인증 화면은 시연용이며 결과는 앱 세션에 기록됩니다. 모델 성능을 비교할 때는 동일한 데이터 분할과 평가 단위를 사용합니다.
+점수는 100 × (1 − 가중 위험 지속시간 ÷ 전체 영상 길이)이며 0~100으로 제한합니다. 가중치는 졸음 1.0, 휴대폰 사용 0.8, 물건 찾기 0.4입니다. 공유·인증 화면은 시연용이며 결과는 앱 세션에 기록됩니다. 모델 성능을 비교할 때는 동일한 데이터 분할과 평가 단위를 사용합니다.
 
 ## 코드 구조
 
-- `app_kkwakjaba_v3.py` — 영상 업로드, 모델 선택, 타임라인, 참고 점수, HTML 리포트
+- `app_kkwakjaba_v4.py` — 영상 업로드, 모델 선택, 타임라인, 참고 점수, HTML 리포트
 - `convnext_lstm/` — ConvNeXt 특징·시퀀스 추론, 클래스와 모델 정의, 최종 가중치
 - `yolo_final/` — 팀원 부분 탐지 모델 어댑터와 고정 소스 서브모듈
 - `check_submission.py` — 제출 환경의 필수 모듈과 파일 점검
-- `yolo_behavior/predict.py`, `person_detector.pt`, `yolov8s.pt` — v3의 선택 기능인 운전자 위치 찾기와 휴대폰 확인에 쓰이는 보조 자산
+- `yolo_behavior/predict.py`, `person_detector.pt`, `yolov8s.pt` — v4의 선택 기능인 운전자 위치 찾기와 휴대폰 확인에 쓰이는 보조 자산
 
 학습과 평가에는 AI-Hub 089 운전자 영상과 DMD를 사용했습니다. 원천 영상·라벨, 특징 캐시, 개인 촬영 영상은 배포 파일에 포함하지 않습니다. 카메라 위치와 조명, 손이나 얼굴 가림에 따라 분석 결과가 달라질 수 있습니다.
 

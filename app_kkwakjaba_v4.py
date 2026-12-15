@@ -1,9 +1,10 @@
 """꽉잡아 v3 — 운전자 위험 행동 인식 · 안전운전 점수 · 인증 점수 자동 전송 앱
 
+점수 규칙: 100 × (1 − Σ 가중치 × 위험 시간 ÷ 전체 시간), 가중치 졸음 1.0 · 휴대폰 0.8 · 물건 찾기 0.4
 화면 흐름: 시작 로고 → 1 영상 업로드(자가 진단 / 인증 시연) → 2 분석 설정 → 3 분석 중 → 4 결과(신뢰 등급) → 5 전송 내역
 인증 시연에서는 분석이 끝나자마자(운전자가 점수를 보기 전에) 연결된 곳으로 결과가 자동 전송됨
 기존 프로젝트 파일 inference.py, dataset.py, checkpoints/*.pth 가 필요합니다.
-실행: python -m streamlit run app_kkwakjaba_v3.py --server.port 8502
+실행: python -m streamlit run app_kkwakjaba_v2.py --server.port 8502
 """
 import base64
 import hashlib
@@ -32,6 +33,7 @@ CLASS_NAMES[2] = "휴대폰 사용"
 inf.CLASS_NAMES = CLASS_NAMES
 PHONE_NAME = CLASS_NAMES[2]
 
+
 from streamlit import config as _stconfig
 for _k, _v in {"theme.base": "light", "theme.primaryColor": "#1E3A8A", "theme.backgroundColor": "#FFFFFF",
                "theme.secondaryBackgroundColor": "#F5F7FA", "theme.textColor": "#0F1B2D"}.items():
@@ -48,19 +50,20 @@ MUTED = "#5B6B80"
 LINE = "#E3E8EF"
 PANEL = "#F5F7FA"
 COLOR = {
-    "휴대폰 사용": "#7B63C7", "주의분산": "#D99045",
+    "통화": "#4F79BD", "휴대폰 사용": "#7B63C7", "주의분산": "#D99045",
     "졸음운전": "#CF625D", "정상운전": "#89A8A0",
     inf.UNKNOWN_NAME: "#AAB0B8",
 }
 GUIDE = {
-    "휴대폰 사용": "출발 전 내비게이션과 음악을 설정하고, 주행 중 휴대폰을 들거나 조작하지 마세요. 통화가 필요하면 안전한 장소에 정차하세요.",
+    "통화": "주행 중 손으로 휴대폰을 들고 통화하지 않도록 하고, 통화가 필요하면 안전한 장소에 정차하세요.",
+    "휴대폰 사용": "출발 전 내비게이션과 음악을 설정하고, 주행 중 휴대폰 조작을 피하세요.",
     "주의분산": "주행 중에는 시선과 손이 운전에서 벗어나지 않게 하고, 필요한 물건은 출발 전에 정리하거나 먼저 정차한 뒤 찾으세요.",
     "졸음운전": "피로가 느껴지면 가까운 안전한 장소에 정차해 충분히 휴식하세요.",
 }
 GRADE_STYLE = {"안전": ("#1E3A8A", "#E8EDF8"), "주의": ("#8A5300", "#FFF4E0"), "위험": ("#B42318", "#FDECEA")}
 
 # 앱이 경고하는 세 가지 행동 (주의분산 = AI-Hub 원천 라벨 '물건찾기')
-GROUPS = {"졸음": ["졸음운전"], "휴대폰": ["휴대폰 사용"], "물건 찾기": ["주의분산"]}
+GROUPS = {"졸음": ["졸음운전"], "휴대폰": ["통화", "휴대폰 사용"], "물건 찾기": ["주의분산"]}
 MODE_SELF, MODE_CERT = "자가 진단", "인증 시연"
 CERT_MIN = 0.90            # 기록 충실도가 이 이상이어야 인증 점수 (예시 기준)
 TRUST_STYLE = {"인증 점수": (NAVY, "#E8EDF8"), "인증 불가": ("#8A5300", "#FFF4E0"), "자가 진단": ("#3E4C5E", "#EEF1F5")}
@@ -68,6 +71,8 @@ RECIPIENTS = ["운수회사", "렌터카", "보험사"]
 RECIPIENT_DESC = ["버스·화물 운행 관리 · 안전 수당과 졸음 경고", "반납할 때 운전 리포트 · 할인 또는 추가 요금",
                   "운전습관 연계 보험 · 할인 또는 할증"]
 # 받는 곳별 혜택 · 불이익 기준 (모두 예시 기준, 앱에서는 바꿀 수 없음)
+# 안전 점수 = 100 × (1 − Σ 가중치 × 위험 시간 ÷ 전체 시간)  — 발표 자료와 같은 규칙, 두 모델 공통
+SCORE_WEIGHT = {"통화": 0.8, "휴대폰 사용": 0.8, "주의분산": 0.4, "졸음운전": 1.0}   # 주의분산 = 물건 찾기
 RULE_DEFAULTS = {"bus_warn_drowsy": 2, "bus_warn_limit": 3, "bus_bonus_avg": 90,
                  "rent_discount": 90, "rent_penalty": 70, "rent_phone": 3,
                  "ins_5": 80, "ins_10": 90, "ins_surcharge": 60}
@@ -447,6 +452,18 @@ def resolve(c, video):
     }
 
 
+def time_ratio_score(events, duration):
+    """안전 점수 = 100 × (1 − Σ 가중치 × 위험 시간 ÷ 전체 시간). 반환: (점수, 행동별 횟수·시간, 가중 위험 시간(초))"""
+    stats = {c: {"count": 0, "seconds": 0.0} for c in inf.DEFAULT_PENALTY}      # 위험 클래스 번호 (정상 제외)
+    for e in events:
+        if e.label in stats:
+            stats[e.label]["count"] += 1
+            stats[e.label]["seconds"] += float(e.duration)
+    weighted = sum(SCORE_WEIGHT.get(str(CLASS_NAMES[c]), 0.0) * v["seconds"] for c, v in stats.items())
+    score = float(np.clip(100.0 * (1.0 - weighted / max(float(duration), 1e-6)), 0, 100))
+    return score, stats, weighted
+
+
 def postprocess(r, result):
     """모델 출력 → 위험 행동 구간 · 점수 (재분석 없이 기준만 바꿔 다시 계산 가능)"""
     meta0, is_yolo = r["meta0"], r["is_yolo"]
@@ -478,7 +495,7 @@ def postprocess(r, result):
     if strict is not None:
         n_vetoed = (sum(e.label in inf.PHONE_CLASSES for e in ev_no)
                     - sum(e.label in inf.PHONE_CLASSES for e in events))
-    score, stats, raw = inf.safety_score(events, result["duration"], r["penalty"])
+    score, stats, raw = time_ratio_score(events, result["duration"])
     return {"segments": segments, "events": events, "score": score, "stats": stats, "raw": raw,
             "grade": inf.grade(score), "thr_used": thr_used, "n_vetoed": n_vetoed,
             "drowsy_flag": drowsy_flag, "drowsy_base": drowsy_base, "dur_rule": dur_rule}
@@ -750,8 +767,8 @@ def screen_settings():
             if not is_yolo:
                 with st.expander("고급 설정"):
                     st.radio("모델 버전", list(version_options()), key="w_version",
-                             help="최종: ConvNeXt 마지막 단계까지 학습 + 통화·휴대폰조작을 '휴대폰 사용'으로 합쳐 재학습(12/16). "
-                                  "아래 버전은 비교용이에요 (화면에는 똑같이 '휴대폰 사용'으로 합쳐 보여줘요).")
+                             help="새 ConvNeXt: ConvNeXt 마지막 단계까지 우리 데이터로 학습. "
+                                  "묶음 1 확인: 089 시험 F1 0.584 -> 0.666, DMD 졸음 오경보 47% -> 3%")
                     st.checkbox("졸음: 사람별 기준점 보정", key="w_baseline",
                                 help=f"이 영상 졸음 점수의 하위 {inf.DROWSY_BASELINE_PCT}%를 평소 수준으로 보고, "
                                      f"그보다 {inf.DROWSY_MARGIN} 이상 높을 때만 졸음으로 판단합니다.")
@@ -833,7 +850,7 @@ def screen_analyzing():
     cert = st.session_state.cfg.get("w_mode") == MODE_CERT
     send_label = "결과 자동 전송 (" + " · ".join(st.session_state.cfg.get("w_send_to") or ["운수회사"]) + ")"
     if r["is_yolo"]:
-        labels = ["영상 읽기 · 자세·얼굴·휴대폰 찾기 · 행동 판단 (YOLO26 + MLP)"] + (["기록 공백 확인 (카메라 가림)"] if cert else []) \
+        labels = ["영상 읽기 · 자세·얼굴·휴대폰 특징 분석 (YOLO26 + MLP)"] + (["기록 공백 확인 (카메라 가림)"] if cert else []) \
             + ["후처리 · 안전운전 점수 계산"] + ([send_label] if cert else [])
         box.markdown(task_list(labels, 0), unsafe_allow_html=True)
         bar.progress(10, text="YOLO26 + MLP로 분석 중 (진행률은 끝날 때 갱신돼요)")
@@ -1085,7 +1102,8 @@ def screen_result():
     with st.expander("분석 세부 정보 (개발용)"):
         ckpt_name = Path(YOLO_WEIGHTS[r["model_kind"]]).name if r["is_yolo"] else r["ckpt"].name
         st.write(f"체크포인트: `{ckpt_name}` · 백본: **{result['backbone']}** · 장치: **{DEVICE}**")
-        st.write(f"추출 프레임: {result['n_frames']}장 · 분석 소요: {result['elapsed']:.1f}초 · 규칙기반 총 감점: {p['raw']:.1f}점")
+        st.write(f"추출 프레임: {result['n_frames']}장 · 분석 소요: {result['elapsed']:.1f}초 · 가중 위험 시간: {p['raw']:.1f}초 / 영상 {result['duration']:.1f}초 "
+                 f"→ 감점 {100 - p['score']:.1f}점 (가중치 졸음 1.0 · 휴대폰 0.8 · 물건 찾기 0.4)")
         thr = p["thr_used"]
         if isinstance(thr, dict):
             st.write("판단 임계값(클래스별): " + ", ".join(f"{CLASS_NAMES[int(c)]} {v:.2f}" for c, v in thr.items()))
@@ -1098,8 +1116,6 @@ def screen_result():
                 st.caption(f"졸음 기준점 보정: 평소 졸음 점수 {p['drowsy_base']:.2f} -> "
                            f"{p['drowsy_base'] + inf.DROWSY_MARGIN:.2f} 이상일 때만 졸음 "
                            f"(졸음으로 본 구간 {int(p['drowsy_flag'].sum())}/{len(p['drowsy_flag'])}개)")
-        if r["is_yolo"]:
-            st.caption("YOLO26 + MLP 구간은 팀원 규칙(앞뒤 1초 평균 · 최고 확률 0.5 미만 보류 · 1초 이상)을 그대로 썼어요.")
         if r["use_phone"]:
             if result.get("phone_t") is not None:
                 st.caption(f"YOLO 휴대폰 확인: 영상의 {float((result['phone_c'] > 0).mean()):.0%} 프레임에서 휴대폰 보임 · "
