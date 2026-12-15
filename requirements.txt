@@ -10,3 +10,4 @@ streamlit
 Pillow
 ultralytics==8.4.218
 mediapipe
+qrcode==8.2
