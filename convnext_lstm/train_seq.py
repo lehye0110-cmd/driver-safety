@@ -25,7 +25,7 @@ from sklearn.metrics import classification_report, confusion_matrix, f1_score
 from sklearn.model_selection import StratifiedGroupKFold
 
 import inference as inf
-from dataset import CLASS_NAMES, NUM_CLASSES
+from dataset import CLASS_NAMES, NUM_CLASSES, merge_phone
 from train_cv import TORCH_MODELS, augment
 
 SEQ, STRIDE = inf.SEQ_LEN, inf.STRIDE
@@ -62,7 +62,8 @@ def load_split(manifest, seed, use_aug=False, manifest2=None, only=None):
     y = df["label"].to_numpy()
     g = df["video_id"].to_numpy()
 
-    split = make_split(y, g, seed)
+    split = make_split(y, g, seed)       # 분할은 합치기 전 라벨로 (예전과 같은 시험 장면)
+    y = merge_phone(y)                    # 통화 + 휴대폰조작 -> 휴대폰 사용
 
     # 증강 특징 (학습 장면만)
     augs = [None] * len(df)

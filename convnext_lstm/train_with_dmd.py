@@ -23,7 +23,7 @@ import torch
 from sklearn.metrics import f1_score
 from sklearn.model_selection import KFold
 
-from dataset import CLASS_NAMES, NUM_CLASSES
+from dataset import CLASS_NAMES, NUM_CLASSES, DISPLAY_NAMES, MERGE_PHONE
 from train_cv import TORCH_MODELS, augment
 from train_seq import SEQ, STRIDE, all_windows, evaluate, load_split, random_window
 
@@ -82,7 +82,7 @@ def summarize(W):
 
 def per_class(r, y, split, present):
     pc = f1_score(y[split["test"]], r["scene_pred"], labels=present, average=None, zero_division=0)
-    return " / ".join(f"{CLASS_NAMES[c]} {v:.3f}" for c, v in zip(present, pc))
+    return " / ".join(f"{DISPLAY_NAMES[c]} {v:.3f}" for c, v in zip(present, pc))
 
 
 def train_one(feats, y, split, dmd_train, args, device, rng, dmd_normal=()):
@@ -187,7 +187,8 @@ def main():
         print(f"089 시험 장면 F1 {r['scene_f1']:.3f} (best epoch {ep}) | 클래스별 " + per_class(r, y, split, present))
         base = torch.load("checkpoints/seq_small_lstm_convnext_crop.pth", weights_only=False)
         out = dict(base, state_dict=model.state_dict(), test_scene_f1=r["scene_f1"],
-                   model=a.model, dmd_drowsy=True)
+                   model=a.model, dmd_drowsy=True, present_classes=present, merge_phone=MERGE_PHONE,
+                   best_epoch=ep)
         if a.backbone:
             out["backbone"] = a.backbone
             print("백본 기록:", a.backbone)
@@ -215,7 +216,7 @@ def main():
             sm = summarize(W)
             tag = "089+DMD" if use_dmd else "089만"
             results.append({"fold": k, "train": tag, "089_test_f1": r["scene_f1"], "epoch": ep, **sm,
-                            **{f"f1_{CLASS_NAMES[c]}": float(v) for c, v in zip(present, pc)}})
+                            **{f"f1_{DISPLAY_NAMES[c]}": float(v) for c, v in zip(present, pc)}})
             if use_dmd:
                 all_w.append(W.assign(fold=k))
             print(f"[묶음 {k}] {tag:7s} 시험 운전자 {sorted(te_drv)} | 089 시험 F1 {r['scene_f1']:.3f} | "

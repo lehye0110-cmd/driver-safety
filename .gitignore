@@ -26,3 +26,14 @@ runs/
 
 # 직접 찍은 영상 (얼굴이 나오므로 올리지 않음)
 own_videos/
+
+# 팀원 YOLO 저장소 복제본·가중치 (팀원에게 받음), 데모 영상, 인물 확인 결과(사람 얼굴 사진)
+yolo_final/driver-risk-detection/
+yolo_final/weights/
+convnext_lstm/demo/
+convnext_lstm/person_check/
+
+# 체크포인트: 실험용은 올리지 않고, 앱 최종 모델 2개만 올림 (12/16, 통화+휴대폰조작 합친 버전)
+convnext_lstm/checkpoints/*.pth
+!convnext_lstm/checkpoints/seq_small_lstm_convnext_st_dmd_phone.pth
+!convnext_lstm/checkpoints/backbone_convnext_stage_grl_ffinal_phone.pth

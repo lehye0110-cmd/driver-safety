@@ -9,6 +9,8 @@ convnext_lstm 폴더에서:
 각 단계는 이미 만든 결과가 있으면 건너뛰거나 이어서 하므로, 중간에 멈춰도 다시 실행하면 됨
 """
 import subprocess
+from dataset import MERGE_PHONE
+SUF = "_phone" if MERGE_PHONE else ""   # 통화 + 휴대폰조작 합친 버전은 파일 이름 뒤에 _phone
 import sys
 import time
 from pathlib import Path
@@ -38,19 +40,22 @@ def main():
     what = sys.argv[1] if len(sys.argv) > 1 else ""
     t0 = time.time()
     if what == "app":
-        bb = "checkpoints/backbone_convnext_stage_grl_ffinal.pth"
+        bb = f"checkpoints/backbone_convnext_stage_grl_ffinal{SUF}.pth"
         if not Path(bb).exists():
             sh(["finetune_stage.py", "--final"])
-        bb, man, dmd = features("ffinal")
+        bb, man, dmd = features(f"ffinal{SUF}")
+        save = f"checkpoints/seq_small_lstm_convnext_st_dmd{SUF}.pth"
         sh(["train_with_dmd.py", "--manifest", man, "--dmd", dmd, "--final",
-            "--backbone", bb, "--save", "checkpoints/seq_small_lstm_convnext_st_dmd.pth"])
-        print("\n앱용 모델 저장: checkpoints/seq_small_lstm_convnext_st_dmd.pth -> 앱을 다시 켜면 '새 ConvNeXt + LSTM' 선택 가능")
+            "--backbone", bb, "--save", save])
+        print(f"\n앱용 모델 저장: {save} -> app_demo.py 의 CNX_CKPT 를 이 파일로")
     elif what == "folds":
-        folds = [int(x) for x in sys.argv[2:]] or [2, 3, 4]
+        folds = [int(x) for x in sys.argv[2:]] or [1, 2, 3, 4]
         for k in folds:
-            bb, man, dmd = features(f"f{k}")
-            sh(["train_with_dmd.py", "--manifest", man, "--dmd", dmd, "--folds_run", str(k), "--tag", f"_st{k}"])
-        print("\n결과: " + ", ".join(f"dmd_train_result_oe_st{k}.csv" for k in folds) + " (묶음 1: _st1)")
+            if not Path(f"checkpoints/backbone_convnext_stage_grl_f{k}{SUF}.pth").exists():
+                sh(["finetune_stage.py", "--configs", "stage_grl", "--folds_run", str(k)])
+            bb, man, dmd = features(f"f{k}{SUF}")
+            sh(["train_with_dmd.py", "--manifest", man, "--dmd", dmd, "--folds_run", str(k), "--tag", f"_st{k}{SUF}"])
+        print("\n결과: " + ", ".join(f"dmd_train_result_oe_st{k}{SUF}.csv" for k in folds))
     else:
         raise SystemExit("사용법: python run_st.py app  또는  python run_st.py folds")
     print(f"\n전체 {(time.time() - t0) / 60:.0f}분")

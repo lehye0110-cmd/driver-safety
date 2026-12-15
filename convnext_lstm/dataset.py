@@ -28,6 +28,20 @@ CLASS_NAMES = [
 
 NUM_CLASSES = len(CLASS_NAMES)
 
+# ===== 통화 + 휴대폰조작 → '휴대폰 사용' (YOLO 라벨 방식과 통일, 12/16) =====
+# 클래스 번호는 그대로 두고 통화(1)를 휴대폰조작(2) 자리로 합침 -> 2 = 휴대폰 사용, 1 은 학습에 안 나옴
+# 분할(make_split)은 합치기 전 라벨로 정하므로 시험 장면은 예전과 같음. False 로 바꾸면 예전 방식
+MERGE_PHONE = True
+DISPLAY_NAMES = {0: "정상운전", 1: "통화", 2: "휴대폰 사용" if MERGE_PHONE else "휴대폰조작", 3: "주의분산", 4: "졸음운전"}
+
+
+def merge_phone(y):
+    y = np.asarray(y).copy()
+    if MERGE_PHONE:
+        y[y == 1] = 2
+    return y
+
+
 # 예전 캐시/체크포인트는 클래스 3을 "물건찾기"로 저장했음 → 이름만 바뀐 것이므로 같은 정의로 취급
 RENAMED_CLASSES = {"물건찾기": "주의분산"}
 

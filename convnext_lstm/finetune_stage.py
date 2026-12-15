@@ -49,6 +49,12 @@ DROWSY = 4
 OE = -1          # DMD 정상 프레임: '어느 위험 행동도 아님'
 THR = 0.75       # 앱 졸음 기준
 
+from dataset import MERGE_PHONE  # 통화 + 휴대폰조작 -> 휴대폰 사용 (12/16)
+SUF = "_phone" if MERGE_PHONE else ""
+if MERGE_PHONE:
+    PRESENT = [2, 3, 4]
+    NAMES = {2: "휴대폰 사용", 3: "주의분산", 4: "졸음운전"}
+
 
 def make_tf(kind):
     if kind == "eval":
@@ -291,7 +297,7 @@ def run(cfg, F, te_drv, fold, args, device):
     _, Zu = predict(model, unseen, device, args, want_z=True)
     probe, n_drv = driver_probe(Zu, unseen)
 
-    path = Path("checkpoints") / f"backbone_convnext_{cfg}_f{fold}.pth"
+    path = Path("checkpoints") / f"backbone_convnext_{cfg}_f{fold}{SUF}.pth"
     torch.save({"model_name": MODEL_NAME, "state_dict": {kk[3:]: v for kk, v in best_state.items()
                                                        if kk.startswith("bb.")},
                 "cls": {kk[4:]: v for kk, v in best_state.items() if kk.startswith("cls.")},
@@ -338,19 +344,23 @@ def main():
     F = pd.read_csv(a.frames, encoding="utf-8-sig")
     F["driver"] = F["driver"].astype(str)
     F["y"] = np.where((F["src"] == "dmd") & (F["label"] == 0), OE, F["label"]).astype(int)
+    if MERGE_PHONE:
+        F.loc[F["y"] == 1, "y"] = 2      # 통화 -> 휴대폰 사용
     print(F.groupby(["src", "part", "label"]).size().to_string())
 
     if a.final:
         cfg = a.configs[-1] if a.configs != ["frozen", "stage", "stage_grl"] else "stage_grl"
         print(f"\n===== 앱용 최종: {cfg}, DMD 운전자 전부 학습 =====", flush=True)
         r = run(cfg, F, set(), "final", a, device)
-        pd.DataFrame([r]).to_csv("ft_stage_final.csv", index=False, encoding="utf-8-sig")
-        print(f"\n저장: checkpoints/backbone_convnext_{cfg}_ffinal.pth, ft_stage_final.csv")
+        pd.DataFrame([r]).to_csv(f"ft_stage_final{SUF}.csv", index=False, encoding="utf-8-sig")
+        print(f"\n저장: checkpoints/backbone_convnext_{cfg}_ffinal{SUF}.pth, ft_stage_final{SUF}.csv")
         return
 
     dmd_drivers = sorted(F.loc[F["src"] == "dmd", "driver"].unique())
     kf = KFold(n_splits=min(a.folds, len(dmd_drivers)), shuffle=True, random_state=a.seed)
     results = []
+    if SUF and a.out == "ft_stage_result.csv":
+        a.out = f"ft_stage_result{SUF}.csv"      # 예전 결과와 섞이지 않게
     if Path(a.out).exists():
         results = pd.read_csv(a.out, encoding="utf-8-sig").to_dict("records")
     done = {(r["fold"], r["config"]) for r in results}
