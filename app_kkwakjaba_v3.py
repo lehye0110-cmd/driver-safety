@@ -196,12 +196,8 @@ def go(step):
 
 
 # ───────────────────────── 모델 · 분석 ─────────────────────────
-FINAL_MODEL = MODEL_DIR / "checkpoints" / "seq_small_lstm_convnext_crop.pth"   # 최종 고정 모델 (089만)
-DMD_MODEL = MODEL_DIR / "checkpoints" / "seq_small_lstm_convnext_crop_dmd.pth"  # 089 + DMD 졸음·정상 (train_with_dmd.py --final)
-# 새 ConvNeXt(마지막 단계 학습 + 운전자 방해, finetune_stage.py --final) + LSTM. 백본 경로는 체크포인트에 기록됨
-NEW_MODEL = MODEL_DIR / "checkpoints" / "seq_small_lstm_convnext_st_dmd.pth"
-# 최종 ConvNeXt + LSTM (통화+휴대폰조작 합쳐 재학습, 12/16) — 백본 backbone_convnext_stage_grl_ffinal_phone.pth
 PHONE_MODEL = MODEL_DIR / "checkpoints" / "seq_small_lstm_convnext_st_dmd_phone.pth"
+PHONE_BACKBONE = MODEL_DIR / "checkpoints" / "backbone_convnext_stage_grl_ffinal_phone.pth"
 YOLO_ADAPTER = APP_DIR / "yolo_final" / "adapter.py"      # 최종 YOLO26 + MLP (팀원 모델 연동)
 
 MY_MODEL = "ConvNeXt + LSTM"
@@ -218,25 +214,10 @@ CROP_AUTO, CROP_CENTER, CROP_FULL, CROP_MANUAL, CROP_PERSON = (
 CROP_OPTS = [CROP_AUTO, CROP_CENTER, CROP_FULL, CROP_MANUAL, CROP_PERSON]
 
 
-def find_checkpoints():
-    p = MODEL_DIR / "checkpoints"
-    if FINAL_MODEL.exists():
-        return [FINAL_MODEL]
-    return sorted(set(p.glob("seq_*.pth")) | set(p.glob("cv_*.pth")))
-
-
 def version_options():
-    ckpts = find_checkpoints()
-    opts = {}
-    if PHONE_MODEL.exists():
-        opts["최종 ConvNeXt + LSTM (휴대폰 사용 합침, 권장)"] = PHONE_MODEL
-    if NEW_MODEL.exists():
-        opts["새 ConvNeXt + LSTM (089+DMD)"] = NEW_MODEL
-    if DMD_MODEL.exists():
-        opts["ConvNeXt 고정 + LSTM (089+DMD)"] = DMD_MODEL
-    if ckpts:
-        opts["ConvNeXt 고정 + LSTM (089만)"] = ckpts[0]
-    return opts
+    if PHONE_MODEL.is_file() and PHONE_BACKBONE.is_file():
+        return {"최종 ConvNeXt + LSTM (휴대폰 사용 통합)": PHONE_MODEL}
+    return {}
 
 
 @st.cache_data(show_spinner=False)

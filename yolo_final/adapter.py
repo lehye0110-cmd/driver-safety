@@ -64,11 +64,13 @@ def load_models():
     """모델은 한 번만 불러옴 (앱에서 여러 번 호출해도 로딩 시간은 처음 한 번)"""
     if _MODELS:
         return _MODELS
+    if not (REPO / "src" / "modular.py").is_file():
+        raise FileNotFoundError("팀원 YOLO 소스가 없습니다. git submodule update --init --recursive 를 실행하세요.")
     import modular
     cls_path, phone_path = WEIGHTS / "modular_cls.pt", WEIGHTS / "phone.pt"
     missing = [p.name for p in (cls_path, phone_path) if not p.exists()]
     if missing:
-        raise FileNotFoundError(f"가중치 없음: {', '.join(missing)} → 팀원에게 받아 {WEIGHTS} 에 넣으세요")
+        raise FileNotFoundError(f"가중치 없음: {', '.join(missing)}. README의 가중치 표에 따라 {WEIGHTS}에 배치하세요.")
     clf = modular.Classifier.load(str(cls_path))
     WEIGHTS.mkdir(parents=True, exist_ok=True)
     with _cwd(WEIGHTS):                           # yolo26n-pose.pt 를 weights 폴더에서 찾고, 없으면 거기로 받음
